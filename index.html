@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Prompt Vault</title>
+<style>
+:root{
+  --bg:#F4F5F7; --surface:#FFFFFF; --surface-2:#ECEEF2; --border:#DADEE5;
+  --text:#14171C; --muted:#656D7A; --accent:#2A8E82; --accent-ink:#0E3F3A;
+  --prompt-color:#2A8E82; --skill-color:#8B5CF6; --danger:#D64550;
+  --shadow: 0 1px 2px rgba(20,23,28,.06), 0 2px 8px rgba(20,23,28,.05);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#14171C; --surface:#1B1F26; --surface-2:#232832; --border:#2E3542;
+    --text:#E8EAED; --muted:#8B93A3; --accent:#4FD6C4; --accent-ink:#D7FFF8;
+    --prompt-color:#4FD6C4; --skill-color:#A78BFA; --danger:#F27C86;
+    --shadow: 0 1px 2px rgba(0,0,0,.3), 0 4px 12px rgba(0,0,0,.25);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#14171C; --surface:#1B1F26; --surface-2:#232832; --border:#2E3542;
+  --text:#E8EAED; --muted:#8B93A3; --accent:#4FD6C4; --accent-ink:#D7FFF8;
+  --prompt-color:#4FD6C4; --skill-color:#A78BFA; --danger:#F27C86;
+  color-scheme: dark;
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color: transparent;}
+html,body{height:100%; margin:0;}
+html{scroll-padding-top: env(safe-area-inset-top,0px);}
+body{
+  background:var(--bg); color:var(--text);
+  font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  overscroll-behavior-y: none;
+}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:50;background:var(--bg);}
+mono, .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"PingFang SC","Microsoft YaHei",monospace;}
+#app{max-width:560px; margin:0 auto; min-height:100vh; display:flex; flex-direction:column; position:relative;}
+
+header.topbar{
+  position:sticky; top:env(safe-area-inset-top,0px); z-index:10;
+  background:var(--bg); padding:18px 16px 10px;
+}
+h1{font-size:22px; font-weight:700; margin:0 0 12px; letter-spacing:-.01em;}
+.search{
+  display:flex; align-items:center; gap:8px;
+  background:var(--surface); border:1px solid var(--border); border-radius:12px;
+  padding:9px 12px;
+}
+.search input{
+  border:none; background:transparent; outline:none; color:var(--text);
+  font-size:15px; width:100%; font-family:inherit;
+}
+.search svg{flex:none; color:var(--muted);}
+
+.chips{display:flex; gap:8px; padding:12px 16px 4px; overflow-x:auto;}
+.chip{
+  flex:none; padding:6px 14px; border-radius:999px; border:1px solid var(--border);
+  background:var(--surface); color:var(--muted); font-size:13.5px; font-weight:500;
+  cursor:pointer; user-select:none; white-space:nowrap;
+}
+.chip.active{background:var(--text); color:var(--bg); border-color:var(--text);}
+
+main{flex:1; padding:8px 16px 100px;}
+.empty{text-align:center; color:var(--muted); padding:60px 20px; font-size:14.5px; line-height:1.6;}
+.empty b{display:block; color:var(--text); font-size:16px; margin-bottom:6px; font-weight:600;}
+
+.card{
+  background:var(--surface); border:1px solid var(--border); border-radius:14px;
+  padding:14px 14px 14px 16px; margin-bottom:10px; cursor:pointer; position:relative;
+  border-left:3px solid var(--prompt-color);
+}
+.card.skill{border-left-color:var(--skill-color);}
+.card-top{display:flex; justify-content:space-between; align-items:flex-start; gap:8px;}
+.card-title{font-size:15.5px; font-weight:600; line-height:1.3;}
+.badge{
+  flex:none; font-size:11px; font-weight:600; padding:2px 8px; border-radius:6px;
+  background:var(--surface-2); color:var(--prompt-color);
+}
+.card.skill .badge{color:var(--skill-color);}
+.card-cat{font-size:12.5px; color:var(--muted); margin-top:3px;}
+.card-preview{
+  font-size:13px; color:var(--muted); margin-top:8px; line-height:1.5;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"PingFang SC","Microsoft YaHei",monospace;
+}
+
+.fab{
+  position:fixed; right:calc(16px + (100vw - 560px) / 2); bottom:calc(24px + env(safe-area-inset-bottom,0px));
+  width:56px; height:56px; border-radius:50%; background:var(--text); color:var(--bg);
+  border:none; font-size:26px; box-shadow:var(--shadow); cursor:pointer; z-index:20;
+  display:flex; align-items:center; justify-content:center;
+}
+@media (max-width:592px){ .fab{right:16px;} }
+
+.sheet{
+  position:fixed; inset:0; background:var(--bg); z-index:30;
+  display:flex; flex-direction:column; transform:translateY(100%); transition:transform .25s ease;
+  padding-top:env(safe-area-inset-top,0px); padding-bottom:env(safe-area-inset-bottom,0px);
+}
+.sheet.open{transform:translateY(0);}
+.sheet-head{
+  display:flex; align-items:center; justify-content:space-between;
+  padding:14px 16px; border-bottom:1px solid var(--border); flex:none;
+}
+.sheet-head .t{font-size:16px; font-weight:600;}
+.iconbtn{
+  background:none; border:none; color:var(--accent); font-size:15px; font-weight:600;
+  padding:6px 4px; cursor:pointer; font-family:inherit;
+}
+.iconbtn.muted{color:var(--muted);}
+.sheet-body{flex:1; overflow-y:auto; padding:16px;}
+
+label{display:block; font-size:12.5px; color:var(--muted); font-weight:600; margin:16px 0 6px;}
+label:first-child{margin-top:0;}
+input[type=text], textarea, select{
+  width:100%; background:var(--surface); border:1px solid var(--border); border-radius:10px;
+  padding:11px 12px; color:var(--text); font-size:15px; font-family:inherit; outline:none;
+}
+textarea{min-height:180px; resize:vertical; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"PingFang SC","Microsoft YaHei",monospace; font-size:13.5px; line-height:1.55;}
+.seg{display:flex; gap:8px;}
+.seg button{
+  flex:1; padding:9px; border-radius:10px; border:1px solid var(--border); background:var(--surface);
+  color:var(--muted); font-weight:600; font-size:14px; cursor:pointer; font-family:inherit;
+}
+.seg button.active{background:var(--prompt-color); color:#fff; border-color:var(--prompt-color);}
+.seg button.active.sk{background:var(--skill-color); border-color:var(--skill-color);}
+.hint{font-size:12px; color:var(--muted); margin-top:6px; line-height:1.5;}
+.vartag{display:inline-block; background:var(--surface-2); color:var(--accent); font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"PingFang SC","Microsoft YaHei",monospace; font-size:12px; padding:1px 7px; border-radius:6px; margin:2px 4px 2px 0;}
+
+.varbox{background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:12px; margin-bottom:14px;}
+.varrow{margin-bottom:10px;}
+.varrow label{margin:0 0 4px; font-size:12px;}
+.varrow input{padding:8px 10px; font-size:14px;}
+
+.preview{
+  background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:14px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,"PingFang SC","Microsoft YaHei",monospace; font-size:13.5px; line-height:1.6; white-space:pre-wrap;
+  word-break:break-word; margin-bottom:14px;
+}
+.actionrow{display:flex; gap:10px; margin-bottom:16px;}
+.btn{
+  flex:1; padding:12px; border-radius:10px; border:none; font-weight:600; font-size:14.5px;
+  cursor:pointer; font-family:inherit; display:flex; align-items:center; justify-content:center; gap:6px;
+}
+.btn.primary{background:var(--accent); color:#06201C;}
+.btn.ghost{background:var(--surface-2); color:var(--text);}
+.btn.danger{background:var(--surface-2); color:var(--danger);}
+.btn:disabled{opacity:.5;}
+
+.ai-out{
+  background:var(--surface-2); border-radius:12px; padding:14px; font-size:14px; line-height:1.65;
+  white-space:pre-wrap; word-break:break-word; margin-top:4px; min-height:40px;
+}
+.ai-out.loading{color:var(--muted); font-style:italic;}
+.toast{
+  position:fixed; bottom:calc(24px + env(safe-area-inset-bottom,0px)); left:50%; transform:translateX(-50%);
+  background:var(--text); color:var(--bg); padding:10px 18px; border-radius:999px; font-size:13.5px;
+  font-weight:500; z-index:50; opacity:0; pointer-events:none; transition:opacity .2s;
+}
+.toast.show{opacity:1;}
+.h1row{display:flex;align-items:center;gap:6px;margin-bottom:12px}
+.h1row h1{margin:0;flex:1}
+.sync{font-size:12px;color:var(--muted)}
+.star{color:#E8A317}
+.chip:focus-visible,.card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hist{margin-top:14px;font-size:13.5px}
+.hist summary{cursor:pointer;color:var(--muted)}
+.hrow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:12.5px;color:var(--muted)}
+.actionrow.sm .btn{padding:9px;font-size:13.5px}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="h1row"><h1>Prompt Vault</h1><span class="sync" id="syncStat"></span>
+      <button class="iconbtn" id="exportBtn">导出</button><button class="iconbtn" id="importBtn">导入</button>
+      <input type="file" id="importFile" accept=".json,application/json" hidden></div>
+    <div class="search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input id="searchInput" type="text" placeholder="搜索标题、分类或内容">
+    </div>
+  </header>
+  <div class="chips" id="typeChips">
+    <div class="chip active" data-type="all">全部</div>
+    <div class="chip" data-type="prompt">Prompt</div>
+    <div class="chip" data-type="skill">Skill</div>
+    <div class="chip" data-type="fav">★ 收藏</div>
+  </div>
+  <div class="chips" id="catChips"></div>
+  <main id="list"></main>
+  <button class="fab" id="fabAdd">+</button>
+</div>
+
+<!-- 编辑面板 -->
+<div class="sheet" id="editSheet">
+  <div class="sheet-head">
+    <button class="iconbtn muted" id="editCancel">取消</button>
+    <div class="t" id="editTitle">新建</div>
+    <button class="iconbtn" id="editSave">保存</button>
+  </div>
+  <div class="sheet-body">
+    <label>类型</label>
+    <div class="seg">
+      <button type="button" data-v="prompt" class="active" id="segPrompt">Prompt</button>
+      <button type="button" data-v="skill" class="sk" id="segSkill">Skill</button>
+    </div>
+    <label>标题</label>
+    <input type="text" id="fTitle" placeholder="例如：代码审查助手">
+    <label>分类</label>
+    <input type="text" id="fCategory" list="catList" placeholder="例如：开发 / 写作 / 学习">
+    <datalist id="catList"></datalist>
+    <div id="descWrap" style="display:none"><label>触发描述（Skill：说明何时使用）</label>
+    <input type="text" id="fDesc" placeholder="例如：当用户需要整理周报时使用"></div>
+    <label>内容</label>
+    <textarea id="fContent" placeholder="在这里写提示词或 Skill 说明。支持 {{变量名}} 占位符，测试时可逐个填写。"></textarea>
+    <div class="hint" id="varHint"></div>
+  </div>
+</div>
+
+<!-- 详情/测试面板 -->
+<div class="sheet" id="detailSheet">
+  <div class="sheet-head">
+    <button class="iconbtn muted" id="detailClose">关闭</button>
+    <div class="t" id="detailTitle"></div>
+    <button class="iconbtn" id="detailEdit">编辑</button>
+  </div>
+  <div class="sheet-body">
+    <div id="detailVarBox"></div>
+    <div class="preview" id="detailPreview"></div>
+    <div class="actionrow">
+      <button class="btn ghost" id="copyBtn">复制内容</button>
+      <button class="btn primary" id="testBtn">用 AI 测试</button>
+    </div>
+    <div class="actionrow sm">
+      <button class="btn ghost" id="favBtn">☆ 收藏</button>
+      <button class="btn ghost" id="cloneBtn">克隆</button>
+      <button class="btn ghost" id="skillBtn">导出 SKILL.md</button>
+    </div>
+    <label style="margin-top:0">AI 测试模型档位</label>
+    <select id="tierSel"><option value="quick">快速</option><option value="default" selected>标准</option><option value="complex">深度</option></select>
+    <div id="histWrap"></div>
+    <div id="aiResultWrap" style="display:none;">
+      <label style="margin-top:0;">AI 回复</label>
+      <div class="ai-out" id="aiOut"></div>
+    </div>
+    <button class="btn danger" id="deleteBtn" style="margin-top:20px;">删除此条目</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const STORE_KEY = 'prompt_vault_items_v2', OLD_KEY = 'prompt_vault_items_v1';
+const $ = id => document.getElementById(id);
+let items = [], currentType = 'all', currentCat = 'all', editingId = null, viewingId = null;
+let dbCol = null;
+
+function normalize(i){
+  return Object.assign({title:'', category:'', content:'', type:'prompt', desc:'', fav:false, uses:0, lastUsed:0, history:[], createdAt:Date.now(), updatedAt:Date.now()}, i, {history: Array.isArray(i && i.history) ? i.history : []});
+}
+function readLocal(){
+  try{ return JSON.parse(localStorage.getItem(STORE_KEY) || localStorage.getItem(OLD_KEY) || '[]').map(normalize); }
+  catch(e){ return []; }
+}
+function writeLocal(){
+  try{ localStorage.setItem(STORE_KEY, JSON.stringify(items)); return true; }catch(e){ return false; }
+}
+// 保存：本机 + 云端；返回 {ok,msg}，调用方据此提示（不再被“已保存”覆盖）
+async function persist(it, del){
+  const okLocal = writeLocal();
+  let okCloud = null;
+  if(dbCol){
+    try{ const ref = dbCol.doc(it.id); if(del) await ref.delete(); else await ref.set(it); okCloud = true; }
+    catch(e){ okCloud = false; }
+  }
+  if(!okLocal && okCloud !== true) return {ok:false, msg:'保存失败：存储不可用，请先导出备份'};
+  if(okCloud === false) return {ok:true, msg:'已存到本机，云端同步失败'};
+  return {ok:true, msg: del ? '已删除' : '已保存'};
+}
+function toast(msg){
+  const t = $('toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast._h); toast._h = setTimeout(()=>t.classList.remove('show'), 2200);
+}
+function setSync(s){
+  $('syncStat').textContent = s === 'cloud' ? '☁ 已同步' : '仅本机';
+  $('syncStat').title = s === 'cloud' ? '数据已同步到你的账号，可跨设备使用' : '数据只在此浏览器中；请定期导出备份';
+}
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+// 变量：支持中文及任意非括号字符
+const VAR_RE = /\{\{\s*([^{}"'<>]+?)\s*\}\}/g;
+function extractVars(text){ return [...new Set([...text.matchAll(VAR_RE)].map(m=>m[1]))]; }
+function cur(){ return items.find(i=>i.id===viewingId); }
+function buildFilled(it){
+  const vals = {};
+  document.querySelectorAll('#detailVarBox [data-var]').forEach(inp=>{ if(inp.value) vals[inp.dataset.var] = inp.value; });
+  return it.content.replace(VAR_RE, (m, v) => (v in vals) ? vals[v] : m);   // 函数式替换，避免 $& 等特殊序列
+}
+async function copyText(t){
+  try{ await navigator.clipboard.writeText(t); return true; }
+  catch(e){
+    try{
+      const ta = document.createElement('textarea'); ta.value = t; ta.style.cssText = 'position:fixed;opacity:0';
+      document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); if(ok) return true;
+    }catch(_){}
+    const r = document.createRange(); r.selectNodeContents($('detailPreview'));
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    return false;
+  }
+}
+async function saveFile(filename, data){
+  let dl = null; try{ dl = await claude.use('downloads'); }catch(e){}
+  if(dl){ try{ await dl.save({filename, data}); return true; }catch(e){ if(e && e.code) return false; } }
+  return copyText(data).then(ok=>{ toast(ok ? '无法下载，内容已复制到剪贴板' : '无法下载，请换个环境重试'); return null; });
+}
+
+// ---- 云同步 ----
+async function initCloud(){
+  try{
+    const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
+    const uid = user && await user.id();
+    if(!db || !uid){ setSync('local'); return; }
+    dbCol = db.collection('data/users/' + uid);
+    let first = true;
+    dbCol.onSnapshot(snap=>{
+      if(first){
+        first = false;
+        const m = new Map(snap.docs.map(d=>[d.id, normalize(d.data())]));
+        items.forEach(l=>{                                   // 首次合并：本机独有或更新的上传
+          const c = m.get(l.id);
+          if(!c || l.updatedAt > c.updatedAt){ m.set(l.id, l); dbCol.doc(l.id).set(l).catch(()=>{}); }
+        });
+        items = [...m.values()];
+      } else items = snap.docs.map(d=>normalize(d.data()));
+      writeLocal(); setSync('cloud'); renderCatChips(); renderList();
+    }, ()=>setSync('local'));
+  }catch(e){ setSync('local'); }
+}
+
+// ---- 列表 ----
+function renderCatChips(){
+  $('catList').innerHTML = [...new Set(items.map(i=>i.category).filter(Boolean))].map(c=>`<option value="${escapeHtml(c)}">`).join('');
+  const cats = ['all', ...new Set(items.map(i=>i.category).filter(Boolean))];
+  if(!cats.includes(currentCat)) currentCat = 'all';
+  const box = $('catChips');
+  if(cats.length <= 1){ box.innerHTML = ''; return; }
+  box.innerHTML = cats.map(c=>
+    `<div class="chip ${c===currentCat?'active':''}" data-cat="${escapeHtml(c)}">${c==='all'?'所有分类':escapeHtml(c)}</div>`).join('');
+  box.querySelectorAll('.chip').forEach(ch=>{ ch.onclick = ()=>{ currentCat = ch.dataset.cat; renderCatChips(); renderList(); }; });
+}
+const SEEDS = [
+  {title:'代码审查助手', category:'开发', type:'prompt', content:'请审查下面的 {{语言}} 代码，指出 bug、性能问题和可读性问题，并给出修改建议：\n\n{{代码}}'},
+  {title:'论文摘要润色', category:'写作', type:'prompt', content:'请把下面的摘要润色得更学术、更简洁，保持原意，字数控制在 {{字数}} 字以内：\n\n{{摘要}}'},
+  {title:'周报生成', category:'工作', type:'skill', desc:'当用户提供零散工作记录并希望整理成周报时使用', content:'将用户给出的工作记录整理为周报：本周完成、问题与风险、下周计划，每部分用要点列出。'}
+];
+function renderList(){
+  const q = $('searchInput').value.trim().toLowerCase();
+  const filtered = items.filter(i=>{
+    if(currentType === 'fav' ? !i.fav : (currentType !== 'all' && i.type !== currentType)) return false;
+    if(currentCat !== 'all' && i.category !== currentCat) return false;
+    return !q || [i.title, i.category, i.content, i.desc].some(s=>(s||'').toLowerCase().includes(q));
+  }).sort((a,b)=> (b.fav - a.fav) || (Math.max(b.lastUsed,b.updatedAt) - Math.max(a.lastUsed,a.updatedAt)));
+  const list = $('list');
+  if(!filtered.length){
+    list.innerHTML = items.length
+      ? `<div class="empty"><b>没有匹配的内容</b>换个关键词或筛选条件试试</div>`
+      : `<div class="empty"><b>还没有内容</b>点击右下角 + 新建，或先加载几条示例看看<br><button class="btn ghost" id="seedBtn" style="margin:14px auto 0;max-width:200px">加载示例</button></div>`;
+    const sb = $('seedBtn');
+    if(sb) sb.onclick = async ()=>{ for(const s of SEEDS){ const it = normalize({...s, id:'id_'+Date.now()+'_'+Math.random().toString(36).slice(2,7)}); items.push(it); await persist(it); } renderCatChips(); renderList(); };
+    return;
+  }
+  list.innerHTML = filtered.map(i=>`
+    <div class="card ${i.type==='skill'?'skill':''}" data-id="${escapeHtml(i.id)}" role="button" tabindex="0">
+      <div class="card-top">
+        <div class="card-title">${i.fav?'<span class="star">★</span> ':''}${escapeHtml(i.title || '无标题')}</div>
+        <div class="badge">${i.type==='skill'?'Skill':'Prompt'}</div>
+      </div>
+      ${i.category ? `<div class="card-cat">${escapeHtml(i.category)}</div>` : ''}
+      <div class="card-preview">${escapeHtml((i.desc || i.content).slice(0,140))}</div>
+    </div>`).join('');
+  list.querySelectorAll('.card').forEach(c=>{
+    c.onclick = ()=> openDetail(c.dataset.id);
+    c.onkeydown = e=>{ if(e.key==='Enter' || e.key===' '){ e.preventDefault(); openDetail(c.dataset.id); } };
+  });
+}
+$('typeChips').querySelectorAll('.chip').forEach(ch=>{
+  ch.onclick = ()=>{
+    $('typeChips').querySelectorAll('.chip').forEach(c=>c.classList.remove('active'));
+    ch.classList.add('active'); currentType = ch.dataset.type; renderList();
+  };
+});
+$('searchInput').addEventListener('input', renderList);
+
+// ---- 面板与返回键（hash 仅用 #sheet）----
+const editSheet = $('editSheet'), detailSheet = $('detailSheet');
+function showSheet(s){ s.classList.add('open'); try{ if(location.hash !== '#sheet') location.hash = 'sheet'; }catch(e){} }
+function closeAll(){
+  editSheet.classList.remove('open'); detailSheet.classList.remove('open');
+  try{ if(location.hash === '#sheet') history.back(); }catch(e){}
+}
+window.addEventListener('hashchange', ()=>{ if(location.hash !== '#sheet'){ editSheet.classList.remove('open'); detailSheet.classList.remove('open'); } });
+document.addEventListener('keydown', e=>{ if(e.key === 'Escape') closeAll(); });
+
+// ---- 编辑 ----
+let editType = 'prompt';
+function setEditType(t){
+  editType = t;
+  $('segPrompt').classList.toggle('active', t==='prompt');
+  $('segSkill').classList.toggle('active', t==='skill');
+  $('descWrap').style.display = t==='skill' ? 'block' : 'none';
+}
+$('segPrompt').onclick = ()=> setEditType('prompt');
+$('segSkill').onclick = ()=> setEditType('skill');
+$('fContent').addEventListener('input', e=>{
+  const vars = extractVars(e.target.value);
+  $('varHint').innerHTML = vars.length
+    ? '检测到变量：' + vars.map(v=>`<span class="vartag">{{${escapeHtml(v)}}}</span>`).join('')
+    : '提示：用 {{变量名}} 标记占位符（支持中文），测试时可逐个填写。';
+});
+function openEdit(id){
+  editingId = id;
+  const it = id ? items.find(i=>i.id===id) : null;
+  $('editTitle').textContent = it ? '编辑' : '新建';
+  $('fTitle').value = it ? it.title : '';
+  $('fCategory').value = it ? it.category : '';
+  $('fDesc').value = it ? it.desc : '';
+  $('fContent').value = it ? it.content : '';
+  setEditType(it ? it.type : 'prompt');
+  $('fContent').dispatchEvent(new Event('input'));
+  detailSheet.classList.remove('open');
+  showSheet(editSheet);
+}
+$('fabAdd').onclick = ()=> openEdit(null);
+$('editCancel').onclick = closeAll;
+$('editSave').onclick = async ()=>{
+  const title = $('fTitle').value.trim(), content = $('fContent').value;
+  if(!title){ toast('请填写标题'); return; }
+  if(!content.trim()){ toast('请填写内容'); return; }
+  const f = {title, category:$('fCategory').value.trim(), content, type:editType, desc:$('fDesc').value.trim(), updatedAt:Date.now()};
+  let it;
+  if(editingId){
+    it = items.find(i=>i.id===editingId);
+    if(it.content !== content || it.title !== title)           // 版本历史，保留最近 5 条
+      it.history = [{t:Date.now(), title:it.title, content:it.content}, ...it.history].slice(0,5);
+    Object.assign(it, f);
+  } else {
+    it = normalize({...f, id:'id_'+Date.now()+'_'+Math.random().toString(36).slice(2,7)});
+    items.push(it);
+  }
+  const r = await persist(it); toast(r.msg);
+  if(r.ok){ closeAll(); renderCatChips(); renderList(); }
+};
+
+// ---- 详情 ----
+function renderHistory(it){
+  $('histWrap').innerHTML = it.history.length ? `<details class="hist"><summary>历史版本（${it.history.length}）</summary>` +
+    it.history.map((h,k)=>`<div class="hrow"><span>${new Date(h.t).toLocaleString('zh-CN',{hour12:false})} · ${escapeHtml(h.title)}</span><button class="iconbtn" data-k="${k}">恢复</button></div>`).join('') + `</details>` : '';
+  $('histWrap').querySelectorAll('button').forEach(b=>{
+    b.onclick = async ()=>{
+      const h = it.history[+b.dataset.k];
+      it.history = [{t:Date.now(), title:it.title, content:it.content}, ...it.history.filter((_,i)=>i!==+b.dataset.k)].slice(0,5);
+      Object.assign(it, {title:h.title, content:h.content, updatedAt:Date.now()});
+      const r = await persist(it); toast(r.ok ? '已恢复该版本' : r.msg); renderList(); openDetail(it.id, true);
+    };
+  });
+}
+function openDetail(id, keepAi){
+  viewingId = id; const it = cur(); if(!it) return;
+  $('detailTitle').textContent = it.title;
+  if(!keepAi){ $('aiResultWrap').style.display = 'none'; $('aiOut').textContent = ''; }
+  const vars = extractVars(it.content);
+  $('detailVarBox').innerHTML = vars.length ? `<div class="varbox">` + vars.map(v=>
+    `<div class="varrow"><label>{{${escapeHtml(v)}}}</label><input type="text" data-var="${escapeHtml(v)}" placeholder="填写 ${escapeHtml(v)}"></div>`).join('') + `</div>` : '';
+  $('detailPreview').textContent = buildFilled(it);
+  $('favBtn').textContent = it.fav ? '★ 已收藏' : '☆ 收藏';
+  $('skillBtn').style.display = it.type==='skill' ? '' : 'none';
+  renderHistory(it);
+  showSheet(detailSheet);
+}
+$('detailVarBox').addEventListener('input', ()=>{ const it = cur(); if(it) $('detailPreview').textContent = buildFilled(it); });  // 实时预览
+$('detailClose').onclick = closeAll;
+$('detailEdit').onclick = ()=> openEdit(viewingId);
+async function bump(it){ it.uses = (it.uses||0) + 1; it.lastUsed = Date.now(); await persist(it); }
+$('favBtn').onclick = async ()=>{ const it = cur(); it.fav = !it.fav; await persist(it); $('favBtn').textContent = it.fav ? '★ 已收藏' : '☆ 收藏'; renderList(); };
+$('cloneBtn').onclick = async ()=>{
+  const it = cur(); const c = normalize({...it, id:'id_'+Date.now()+'_'+Math.random().toString(36).slice(2,7), title:it.title+' 副本', fav:false, uses:0, lastUsed:0, history:[], createdAt:Date.now(), updatedAt:Date.now()});
+  items.push(c); const r = await persist(c); toast(r.ok ? '已克隆' : r.msg); closeAll(); renderCatChips(); renderList();
+};
+$('skillBtn').onclick = ()=>{
+  const it = cur(); const slug = it.title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || 'my-skill';
+  saveFile('SKILL.md', `---\nname: ${slug}\ndescription: ${(it.desc || it.title).replace(/\n/g,' ')}\n---\n\n${it.content}\n`).then(ok=>{ if(ok) toast('已导出 SKILL.md'); });
+};
+$('deleteBtn').onclick = async ()=>{
+  const btn = $('deleteBtn');
+  if(btn.dataset.armed !== '1'){                                   // 二次点击确认（发布页没有 confirm）
+    btn.dataset.armed = '1'; btn.textContent = '再次点击确认删除';
+    setTimeout(()=>{ btn.dataset.armed = ''; btn.textContent = '删除此条目'; }, 3000); return;
+  }
+  btn.dataset.armed = ''; btn.textContent = '删除此条目';
+  const it = cur(); items = items.filter(i=>i.id!==it.id);
+  const r = await persist(it, true); toast(r.msg); closeAll(); renderCatChips(); renderList();
+};
+$('copyBtn').onclick = async ()=>{
+  const it = cur(); const ok = await copyText(buildFilled(it));
+  toast(ok ? '已复制' : '自动复制失败，已选中预览文本，请手动复制'); if(ok) bump(it);
+};
+
+// ---- 导出 / 导入 ----
+$('exportBtn').onclick = async ()=>{
+  const d = new Date(), p = n=>String(n).padStart(2,'0');
+  const ok = await saveFile(`prompt-vault-${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}.json`, JSON.stringify({app:'prompt-vault', version:2, items}, null, 2));
+  if(ok) toast('已导出 ' + items.length + ' 条');
+};
+$('importBtn').onclick = ()=> $('importFile').click();
+$('importFile').onchange = async e=>{
+  const f = e.target.files[0]; e.target.value = ''; if(!f) return;
+  try{
+    const data = JSON.parse(await f.text()); const arr = (Array.isArray(data) ? data : data.items).map(normalize);
+    let n = 0;
+    for(const x of arr){
+      if(!x.id || !x.title || !x.content) continue;
+      const old = items.find(i=>i.id===x.id);
+      if(old && old.updatedAt >= x.updatedAt) continue;
+      if(old) Object.assign(old, x); else items.push(x);
+      await persist(old || x); n++;
+    }
+    renderCatChips(); renderList(); toast(`已导入 ${n} 条`);
+  }catch(err){ toast('导入失败：文件格式不正确'); }
+};
+
+// ---- AI 测试 ----
+let sampleFn;
+async function getSample(){ if(sampleFn === undefined){ try{ sampleFn = await claude.use('sample'); }catch(e){ sampleFn = null; } } return sampleFn; }
+$('testBtn').onclick = async ()=>{
+  const it = cur(), out = $('aiOut'), btn = $('testBtn');
+  $('aiResultWrap').style.display = 'block'; out.classList.add('loading'); out.textContent = 'AI 正在回复…'; btn.disabled = true;
+  const sample = await getSample();
+  if(!sample){ out.classList.remove('loading'); out.textContent = '当前环境不支持 AI 测试功能（sample 能力不可用）。'; btn.disabled = false; return; }
+  try{
+    const res = await sample(buildFilled(it), {modelTier: $('tierSel').value, cache:false,
+      onText: ({text}) => { out.classList.remove('loading'); out.textContent = text; }});
+    out.classList.remove('loading'); out.textContent = res.text || '（无返回内容）'; bump(it);
+  }catch(err){
+    out.classList.remove('loading');
+    out.textContent = err && err.code === 'not_granted' ? '需要你授权后才能调用 AI 测试，请重试并允许。'
+      : err && err.code === 'rate_limited' ? '请求过于频繁，请稍后再试。'
+      : '测试失败：' + (err && err.message ? err.message : '未知错误');
+  }
+  btn.disabled = false;
+};
+
+items = readLocal(); setSync('local'); renderCatChips(); renderList(); initCloud();
+</script>
+
+</body>
+</html>
