@@ -3,6 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#F4F5F7">
 <title>Prompt Vault</title>
 <style>
 :root{
@@ -46,6 +49,10 @@ header.topbar{
   background:var(--bg); padding:18px 16px 10px;
 }
 h1{font-size:22px; font-weight:700; margin:0 0 12px; letter-spacing:-.01em;}
+.ver{font-size:11px;font-weight:600;color:var(--muted);background:var(--surface-2);border-radius:6px;padding:2px 6px;margin-left:6px;vertical-align:middle;}
+.envbar{display:none;margin:0 16px 8px;padding:9px 12px;border-radius:10px;background:#FFF3E0;border:1px solid #FFD591;color:#8A5A00;font-size:12px;line-height:1.5;}
+.envbar.show{display:block;}
+.envbar b{font-weight:600;}
 .search{
   display:flex; align-items:center; gap:8px;
   background:var(--surface); border:1px solid var(--border); border-radius:12px;
@@ -200,7 +207,7 @@ textarea{min-height:180px; resize:vertical; font-family:ui-monospace,SFMono-Regu
 <body>
 <div id="app">
   <header class="topbar">
-    <div class="h1row"><h1>Prompt Vault</h1><span class="sync" id="syncStat"></span>
+    <div class="h1row"><h1>Prompt Vault <span class="ver" id="verTag"></span></h1><span class="sync" id="syncStat"></span>
       <button class="iconbtn" id="exportBtn">导出</button><button class="iconbtn" id="importBtn">导入</button>
       <input type="file" id="importFile" accept=".json,application/json" hidden></div>
     <div class="search">
@@ -208,6 +215,7 @@ textarea{min-height:180px; resize:vertical; font-family:ui-monospace,SFMono-Regu
       <input id="searchInput" type="text" placeholder="搜索标题、分类或内容">
     </div>
   </header>
+  <div class="envbar" id="envBar"></div>
   <div class="chips" id="typeChips">
     <div class="chip active" data-type="all">全部</div>
     <div class="chip" data-type="prompt">Prompt</div>
@@ -289,9 +297,23 @@ textarea{min-height:180px; resize:vertical; font-family:ui-monospace,SFMono-Regu
 
 <script>
 const STORE_KEY = 'prompt_vault_items_v2', OLD_KEY = 'prompt_vault_items_v1';
+const APP_VER = '3.2';
 const $ = id => document.getElementById(id);
 let items = [], currentType = 'all', currentCat = 'all', editingId = null, viewingId = null;
 let dbCol = null;
+
+// 运行环境识别：判断是否被包在某个 App 的内置浏览器里（这类 WebView 常禁剪贴板/分享）
+(function detectEnv(){
+  const UA = navigator.userAgent || '';
+  const inApp = /MicroMessenger|WeChat|QQ\/|QQBrowser|Doubao|doubao|ByteDance|Alipay|Weibo|DingTalk/i.test(UA)
+    || (/(iPhone|iPad|iPod)/.test(UA) && !/Safari\//.test(UA));
+  $('verTag').textContent = 'v' + APP_VER;
+  if(inApp){
+    const bar = $('envBar');
+    bar.classList.add('show');
+    bar.innerHTML = '当前在 <b>App 内置浏览器</b> 里打开，复制 / 唤起可能受限。建议点右上角 <b>⋯ → 在 Safari 打开</b>，功能才完整。';
+  }
+})();
 
 function normalize(i){
   return Object.assign({title:'', category:'', content:'', type:'prompt', desc:'', fav:false, uses:0, lastUsed:0, history:[], createdAt:Date.now(), updatedAt:Date.now()}, i, {history: Array.isArray(i && i.history) ? i.history : []});
@@ -351,16 +373,22 @@ function buildFilled(it){
   return renderText(it, vals);
 }
 async function copyText(t){
-  try{ await navigator.clipboard.writeText(t); return true; }
-  catch(e){
-    try{
-      const ta = document.createElement('textarea'); ta.value = t; ta.style.cssText = 'position:fixed;opacity:0';
-      document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove(); if(ok) return true;
-    }catch(_){}
-    const r = document.createRange(); r.selectNodeContents($('detailPreview'));
-    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-    return false;
+  if(navigator.clipboard && window.isSecureContext){
+    try{ await navigator.clipboard.writeText(t); return true; }catch(e){}
   }
+  try{
+    const ta = document.createElement('textarea');
+    ta.value = t; ta.setAttribute('readonly','');
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;font-size:16px;';
+    document.body.appendChild(ta);
+    ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length);
+    const ok = document.execCommand('copy');
+    ta.remove();
+    if(ok) return true;
+  }catch(_){}
+  const pv = $('detailPreview');
+  if(pv){ const r = document.createRange(); r.selectNodeContents(pv); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+  return false;
 }
 async function saveFile(filename, data){
   let dl = null;
