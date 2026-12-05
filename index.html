@@ -182,6 +182,10 @@ textarea{min-height:180px; resize:vertical; font-family:ui-monospace,SFMono-Regu
   cursor:pointer;box-shadow:var(--shadow);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:inherit;}
 .qchip .b{color:var(--accent);flex:none;}
 .qchip:active{transform:scale(.96);}
+.modebar{display:flex;gap:6px;justify-content:center;padding:0 16px 8px;}
+.modebar span{font-size:12px;line-height:1;padding:6px 11px;border-radius:999px;border:1px solid var(--border);
+  color:var(--muted);background:transparent;cursor:pointer;user-select:none;}
+.modebar span.on{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600;}
 .card{padding-right:54px;}
 .cardact{position:absolute;right:9px;top:50%;transform:translateY(-50%);width:36px;height:36px;border-radius:50%;
   background:var(--surface-2);border:1px solid var(--border);color:var(--accent);font-size:16px;line-height:1;
@@ -210,6 +214,10 @@ textarea{min-height:180px; resize:vertical; font-family:ui-monospace,SFMono-Regu
   </div>
   <div class="chips" id="catChips"></div>
   <div class="quick" id="quickRow"></div>
+  <div class="modebar" id="modeBar">
+    <span data-mode="share">分享面板</span>
+    <span data-mode="jump">复制并跳豆包</span>
+  </div>
   <main id="list"></main>
   <button class="fab" id="fabAdd">+</button>
 </div>
@@ -586,9 +594,42 @@ async function sendOut(text){
   const ok = await copyText(text);
   return ok ? 'copy' : 'fail';
 }
+// ---- 发送方式：分享面板 / 复制并跳豆包 ----
+let sendMode = 'share';
+try{ sendMode = localStorage.getItem('pv_send_mode') || 'share'; }catch(e){}
+function renderModeBar(){
+  document.querySelectorAll('#modeBar span').forEach(s=>s.classList.toggle('on', s.dataset.mode === sendMode));
+  const h = $('sendHint');
+  if(h) h.textContent = sendMode === 'jump'
+    ? '点「发送」复制内容并自动打开豆包，粘一下就行。'
+    : '点「发送」调起系统分享面板，选豆包即可直达；不支持分享时自动改为复制。';
+}
+document.querySelectorAll('#modeBar span').forEach(s=>{
+  s.onclick = ()=>{
+    sendMode = s.dataset.mode;
+    try{ localStorage.setItem('pv_send_mode', sendMode); }catch(e){}
+    renderModeBar();
+    toast(sendMode === 'jump' ? '已切换：复制并跳豆包' : '已切换：分享面板');
+  };
+});
+
+// 装了 App 的手机会被 Universal Link 直接唤起豆包，没装就落到网页版
+function openDoubao(){
+  setTimeout(()=>{ try{ location.href = 'https://www.doubao.com/chat/'; }catch(e){} }, 420);
+}
+
+// ---- 一键发送：分享面板优先，或复制并跳豆包 ----
 async function doSend(it){
   const text = renderText(it);
   if(!text.trim()){ toast('内容为空'); return; }
+  if(sendMode === 'jump'){
+    const ok = await copyText(text);
+    if(!ok){ toast('自动复制失败，请进详情页手动选择文本'); return; }
+    await bump(it);
+    toast('已复制，正在打开豆包…');
+    openDoubao();
+    return;
+  }
   const r = await sendOut(text);
   if(r === 'share') toast('已发送');
   else if(r === 'copy') toast('已复制，切到豆包粘贴即可');
@@ -652,7 +693,7 @@ $('testBtn').onclick = async ()=>{
   btn.disabled = false;
 };
 
-items = readLocal(); setSync('local'); renderCatChips(); renderList(); initCloud();
+items = readLocal(); setSync('local'); renderModeBar(); renderCatChips(); renderList(); initCloud();
 </script>
 
 </body>
