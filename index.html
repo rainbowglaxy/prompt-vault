@@ -172,6 +172,23 @@ textarea{min-height:180px; resize:vertical; font-family:ui-monospace,SFMono-Regu
 .hist summary{cursor:pointer;color:var(--muted)}
 .hrow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:12.5px;color:var(--muted)}
 .actionrow.sm .btn{padding:9px;font-size:13.5px}
+
+/* === 一键发送 === */
+.quick{display:flex;gap:8px;padding:2px 16px 6px;overflow-x:auto;scrollbar-width:none;}
+.quick::-webkit-scrollbar{display:none;}
+.quick:empty{display:none;}
+.qchip{flex:none;display:inline-flex;align-items:center;gap:6px;max-width:62vw;padding:7px 13px;border-radius:999px;
+  background:var(--surface);border:1px solid var(--border);color:var(--text);font-size:13px;font-weight:600;
+  cursor:pointer;box-shadow:var(--shadow);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:inherit;}
+.qchip .b{color:var(--accent);flex:none;}
+.qchip:active{transform:scale(.96);}
+.card{padding-right:54px;}
+.cardact{position:absolute;right:9px;top:50%;transform:translateY(-50%);width:36px;height:36px;border-radius:50%;
+  background:var(--surface-2);border:1px solid var(--border);color:var(--accent);font-size:16px;line-height:1;
+  display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;font-family:inherit;}
+.cardact.ready{background:var(--accent);color:#06201C;border-color:var(--accent);}
+.cardact:active{transform:translateY(-50%) scale(.9);}
+#sendBtn{flex:2;}
 </style>
 </head>
 <body>
@@ -192,6 +209,7 @@ textarea{min-height:180px; resize:vertical; font-family:ui-monospace,SFMono-Regu
     <div class="chip" data-type="fav">★ 收藏</div>
   </div>
   <div class="chips" id="catChips"></div>
+  <div class="quick" id="quickRow"></div>
   <main id="list"></main>
   <button class="fab" id="fabAdd">+</button>
 </div>
@@ -233,8 +251,12 @@ textarea{min-height:180px; resize:vertical; font-family:ui-monospace,SFMono-Regu
     <div id="detailVarBox"></div>
     <div class="preview" id="detailPreview"></div>
     <div class="actionrow">
-      <button class="btn ghost" id="copyBtn">复制内容</button>
-      <button class="btn primary" id="testBtn">用 AI 测试</button>
+      <button class="btn primary" id="sendBtn">⚡ 发送到豆包</button>
+      <button class="btn ghost" id="copyBtn">复制</button>
+    </div>
+    <div class="hint" id="sendHint" style="margin:-6px 0 14px">点「发送」会调起系统分享面板，选豆包即可直达；不支持分享时自动改为复制。</div>
+    <div class="actionrow">
+      <button class="btn ghost" id="testBtn">用 AI 测试</button>
     </div>
     <div class="actionrow sm">
       <button class="btn ghost" id="favBtn">☆ 收藏</button>
@@ -293,14 +315,29 @@ function setSync(s){
 function escapeHtml(s){
   return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-// 变量：支持中文及任意非括号字符
-const VAR_RE = /\{\{\s*([^{}"'<>]+?)\s*\}\}/g;
-function extractVars(text){ return [...new Set([...text.matchAll(VAR_RE)].map(m=>m[1]))]; }
+// 变量：{{名称}} 或 {{名称:默认值}}
+const VAR_RE = /\{\{\s*([^{}"'<>:]+?)\s*(?::\s*([^{}"'<>]*?))?\s*\}\}/g;
+function extractVars(text){ return [...new Set([...String(text).matchAll(VAR_RE)].map(m=>m[1]))]; }
+function varDefaults(text){
+  const d = {};
+  for(const m of String(text).matchAll(VAR_RE)) if(m[2] !== undefined) d[m[1]] = m[2].trim();
+  return d;
+}
 function cur(){ return items.find(i=>i.id===viewingId); }
+// 纯函数：不依赖 DOM，列表页一键发送也复用
+function renderText(it, extra){
+  const d = Object.assign({}, varDefaults(it.content), it.varValues || {}, extra || {});
+  return String(it.content).replace(VAR_RE, (m, name, def) => {
+    if(name in d && d[name] !== '' && d[name] !== null) return d[name];
+    if(def) return def;
+    return m;
+  });
+}
+function hasUnfilled(it){ return /\{\{/.test(renderText(it)); }
 function buildFilled(it){
   const vals = {};
-  document.querySelectorAll('#detailVarBox [data-var]').forEach(inp=>{ if(inp.value) vals[inp.dataset.var] = inp.value; });
-  return it.content.replace(VAR_RE, (m, v) => (v in vals) ? vals[v] : m);   // 函数式替换，避免 $& 等特殊序列
+  document.querySelectorAll('#detailVarBox [data-var]').forEach(inp=>{ if(inp.value.trim()) vals[inp.dataset.var] = inp.value.trim(); });
+  return renderText(it, vals);
 }
 async function copyText(t){
   try{ await navigator.clipboard.writeText(t); return true; }
@@ -315,13 +352,15 @@ async function copyText(t){
   }
 }
 async function saveFile(filename, data){
-  let dl = null; try{ dl = await claude.use('downloads'); }catch(e){}
+  let dl = null;
+  if(typeof claude !== 'undefined'){ try{ dl = await claude.use('downloads'); }catch(e){} }
   if(dl){ try{ await dl.save({filename, data}); return true; }catch(e){ if(e && e.code) return false; } }
   return copyText(data).then(ok=>{ toast(ok ? '无法下载，内容已复制到剪贴板' : '无法下载，请换个环境重试'); return null; });
 }
 
 // ---- 云同步 ----
 async function initCloud(){
+  if(typeof claude === 'undefined'){ setSync('local'); return; }
   try{
     const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]);
     const uid = user && await user.id();
@@ -367,6 +406,7 @@ function renderList(){
     return !q || [i.title, i.category, i.content, i.desc].some(s=>(s||'').toLowerCase().includes(q));
   }).sort((a,b)=> (b.fav - a.fav) || (Math.max(b.lastUsed,b.updatedAt) - Math.max(a.lastUsed,a.updatedAt)));
   const list = $('list');
+  renderQuick();
   if(!filtered.length){
     list.innerHTML = items.length
       ? `<div class="empty"><b>没有匹配的内容</b>换个关键词或筛选条件试试</div>`
@@ -383,11 +423,24 @@ function renderList(){
       </div>
       ${i.category ? `<div class="card-cat">${escapeHtml(i.category)}</div>` : ''}
       <div class="card-preview">${escapeHtml((i.desc || i.content).slice(0,140))}</div>
+      <button class="cardact ${hasUnfilled(i)?'':'ready'}" data-quick="${escapeHtml(i.id)}" aria-label="一键发送">⚡</button>
     </div>`).join('');
   list.querySelectorAll('.card').forEach(c=>{
-    c.onclick = ()=> openDetail(c.dataset.id);
+    c.onclick = ev=>{ if(ev.target.closest('.cardact')) return; openDetail(c.dataset.id); };
     c.onkeydown = e=>{ if(e.key==='Enter' || e.key===' '){ e.preventDefault(); openDetail(c.dataset.id); } };
   });
+  list.querySelectorAll('.cardact').forEach(b=>{
+    b.onclick = ev=>{ ev.stopPropagation(); quickSend(b.dataset.quick); };
+  });
+}
+
+// 顶部"最近用过"快捷条：一点即发
+function renderQuick(){
+  const arr = items.filter(i=>i.lastUsed).sort((a,b)=>b.lastUsed-a.lastUsed).slice(0,6);
+  const box = $('quickRow');
+  box.innerHTML = arr.map(i=>
+    `<button class="qchip" data-quick="${escapeHtml(i.id)}"><span class="b">⚡</span>${escapeHtml(i.title || '无标题')}</button>`).join('');
+  box.querySelectorAll('.qchip').forEach(b=>{ b.onclick = ()=> quickSend(b.dataset.quick); });
 }
 $('typeChips').querySelectorAll('.chip').forEach(ch=>{
   ch.onclick = ()=>{
@@ -475,15 +528,28 @@ function openDetail(id, keepAi){
   $('detailTitle').textContent = it.title;
   if(!keepAi){ $('aiResultWrap').style.display = 'none'; $('aiOut').textContent = ''; }
   const vars = extractVars(it.content);
-  $('detailVarBox').innerHTML = vars.length ? `<div class="varbox">` + vars.map(v=>
-    `<div class="varrow"><label>{{${escapeHtml(v)}}}</label><input type="text" data-var="${escapeHtml(v)}" placeholder="填写 ${escapeHtml(v)}"></div>`).join('') + `</div>` : '';
+  const dft = varDefaults(it.content), mem = it.varValues || {};
+  $('detailVarBox').innerHTML = vars.length ? `<div class="varbox">` + vars.map(v=>{
+    const val = (mem[v] !== undefined && mem[v] !== '') ? mem[v] : (dft[v] || '');
+    return `<div class="varrow"><label>{{${escapeHtml(v)}}}</label><input type="text" data-var="${escapeHtml(v)}" value="${escapeHtml(val)}" placeholder="填写 ${escapeHtml(v)}"></div>`;
+  }).join('') + `</div>` : '';
   $('detailPreview').textContent = buildFilled(it);
   $('favBtn').textContent = it.fav ? '★ 已收藏' : '☆ 收藏';
   $('skillBtn').style.display = it.type==='skill' ? '' : 'none';
   renderHistory(it);
   showSheet(detailSheet);
 }
-$('detailVarBox').addEventListener('input', ()=>{ const it = cur(); if(it) $('detailPreview').textContent = buildFilled(it); });  // 实时预览
+let saveVarsTimer;
+$('detailVarBox').addEventListener('input', e=>{
+  const it = cur(); if(!it) return;
+  const v = e.target && e.target.dataset ? e.target.dataset.var : null;
+  if(v){                                  // 记住上次填写，下次自动带出
+    it.varValues = it.varValues || {};
+    it.varValues[v] = e.target.value;
+    clearTimeout(saveVarsTimer); saveVarsTimer = setTimeout(()=>persist(it), 900);
+  }
+  $('detailPreview').textContent = buildFilled(it);
+});  // 实时预览
 $('detailClose').onclick = closeAll;
 $('detailEdit').onclick = ()=> openEdit(viewingId);
 async function bump(it){ it.uses = (it.uses||0) + 1; it.lastUsed = Date.now(); await persist(it); }
@@ -511,6 +577,33 @@ $('copyBtn').onclick = async ()=>{
   toast(ok ? '已复制' : '自动复制失败，已选中预览文本，请手动复制'); if(ok) bump(it);
 };
 
+// ---- 一键发送：优先系统分享（可直接选豆包），不支持则复制 ----
+async function sendOut(text){
+  if(navigator.share && window.isSecureContext){
+    try{ await navigator.share({ text }); return 'share'; }
+    catch(e){ if(e && e.name === 'AbortError') return 'abort'; }   // 用户取消，不当失败
+  }
+  const ok = await copyText(text);
+  return ok ? 'copy' : 'fail';
+}
+async function doSend(it){
+  const text = renderText(it);
+  if(!text.trim()){ toast('内容为空'); return; }
+  const r = await sendOut(text);
+  if(r === 'share') toast('已发送');
+  else if(r === 'copy') toast('已复制，切到豆包粘贴即可');
+  else if(r === 'fail') toast('自动复制失败，请进详情页手动选择文本');
+  if(r === 'share' || r === 'copy') bump(it);
+}
+$('sendBtn').onclick = async ()=>{ const it = cur(); if(it) doSend(it); };
+
+// 列表页/快捷条的 ⚡：有变量未填则先跳详情去填，否则直接发
+async function quickSend(id){
+  const it = items.find(i=>i.id===id); if(!it) return;
+  if(hasUnfilled(it)){ openDetail(id); toast('先填好变量，再点发送'); return; }
+  await doSend(it);
+}
+
 // ---- 导出 / 导入 ----
 $('exportBtn').onclick = async ()=>{
   const d = new Date(), p = n=>String(n).padStart(2,'0');
@@ -536,12 +629,16 @@ $('importFile').onchange = async e=>{
 
 // ---- AI 测试 ----
 let sampleFn;
-async function getSample(){ if(sampleFn === undefined){ try{ sampleFn = await claude.use('sample'); }catch(e){ sampleFn = null; } } return sampleFn; }
+async function getSample(){
+  if(typeof claude === 'undefined') return null;                 // GitHub Pages 版没有这个能力
+  if(sampleFn === undefined){ try{ sampleFn = await claude.use('sample'); }catch(e){ sampleFn = null; } }
+  return sampleFn;
+}
 $('testBtn').onclick = async ()=>{
   const it = cur(), out = $('aiOut'), btn = $('testBtn');
   $('aiResultWrap').style.display = 'block'; out.classList.add('loading'); out.textContent = 'AI 正在回复…'; btn.disabled = true;
   const sample = await getSample();
-  if(!sample){ out.classList.remove('loading'); out.textContent = '当前环境不支持 AI 测试功能（sample 能力不可用）。'; btn.disabled = false; return; }
+  if(!sample){ out.classList.remove('loading'); out.textContent = '当前环境没有 AI 测试能力（网页版不支持）。填好变量后点「发送到豆包」即可直接测。'; btn.disabled = false; return; }
   try{
     const res = await sample(buildFilled(it), {modelTier: $('tierSel').value, cache:false,
       onText: ({text}) => { out.classList.remove('loading'); out.textContent = text; }});
